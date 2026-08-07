@@ -35,6 +35,7 @@ const fakeThread: IssueOrPRThread = {
       is_triggering_comment: false,
     },
   ],
+  reviews: [],
   review_comments: [],
 };
 
@@ -141,6 +142,7 @@ describe('get_issue_or_pr_thread tool - execution', () => {
       base_branch: undefined,
       head_sha: undefined,
       comments: [],
+      reviews: [],
       review_comments: [],
     });
   });

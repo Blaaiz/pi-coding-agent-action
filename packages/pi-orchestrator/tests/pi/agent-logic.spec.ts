@@ -88,6 +88,9 @@ process.env.INPUT_MAX_COMMENTS = '100';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore TS1309 -- Top-level await not supported in CommonJS, but Vitest handles it
 const { Agent } = await import('@alexanderfortin/pi-orchestrator');
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore TS1309 -- Top-level await not supported in CommonJS, but Vitest handles it
+const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
 
 // Create a mock CoreAdapter for tests
 const mockCoreAdapter = {
@@ -167,6 +170,173 @@ describe('Agent', () => {
   });
 
   describe('ready', () => {
+    test('does not refresh the remote model catalog when configuring a bundled model', async () => {
+      const setRuntimeApiKeySpy = vi.spyOn(ModelRuntime.prototype, 'setRuntimeApiKey');
+      const refreshSpy = vi.spyOn(ModelRuntime.prototype, 'refresh');
+
+      try {
+        const agent = createRealAgent();
+        await agent.ready();
+
+        expect(setRuntimeApiKeySpy).toHaveBeenCalledWith('anthropic', 'test-token', {
+          allowNetwork: false,
+        });
+        expect(refreshSpy.mock.calls.some(([options]) => options?.allowNetwork === true)).toBe(
+          false
+        );
+      } finally {
+        refreshSpy.mockRestore();
+        setRuntimeApiKeySpy.mockRestore();
+      }
+    });
+
+    test('resolves a model that becomes available after one forced remote refresh', async () => {
+      const lookupRuntime = await ModelRuntime.create({ modelsPath: null });
+      const refreshedModel = lookupRuntime.getModel('anthropic', 'claude-sonnet-4-5');
+      expect(refreshedModel).toBeDefined();
+
+      const refreshSpy = vi
+        .spyOn(ModelRuntime.prototype, 'refresh')
+        .mockResolvedValue({ aborted: false, errors: new Map() });
+      const getModelSpy = vi
+        .spyOn(ModelRuntime.prototype, 'getModel')
+        .mockReturnValueOnce(undefined)
+        .mockReturnValue(refreshedModel);
+
+      try {
+        const agent = createRealAgent();
+
+        await expect(agent.ready()).resolves.toBe(agent);
+
+        const networkRefreshCalls = refreshSpy.mock.calls.filter(
+          ([options]) => options?.allowNetwork === true
+        );
+        expect(networkRefreshCalls).toHaveLength(1);
+        expect(networkRefreshCalls[0]?.[0]).toMatchObject({
+          allowNetwork: true,
+          force: true,
+          signal: expect.any(AbortSignal),
+        });
+      } finally {
+        getModelSpy.mockRestore();
+        refreshSpy.mockRestore();
+      }
+    });
+
+    test('aborts a pending remote model refresh after 15 seconds', async () => {
+      vi.useFakeTimers();
+      let markRefreshStarted!: (signal: AbortSignal) => void;
+      const refreshStarted = new Promise<AbortSignal>(resolveRefreshStarted => {
+        markRefreshStarted = resolveRefreshStarted;
+      });
+      const refreshSpy = vi.spyOn(ModelRuntime.prototype, 'refresh').mockImplementation(options => {
+        if (options?.allowNetwork !== true) {
+          return Promise.resolve({ aborted: false, errors: new Map() });
+        }
+
+        const signal = options.signal;
+        if (!signal) {
+          throw new Error('Expected remote model refresh to receive an AbortSignal');
+        }
+        markRefreshStarted(signal);
+
+        return new Promise(resolveRefresh => {
+          signal.addEventListener(
+            'abort',
+            () => resolveRefresh({ aborted: true, errors: new Map() }),
+            { once: true }
+          );
+        });
+      });
+      const { core, messages } = createCoreWithWarningCapture();
+
+      try {
+        const agent = new Agent(core as any, mockPlatformProvider, {
+          model: 'model-name',
+          provider: 'fake-provider',
+          token: 'test-token',
+          thinkingLevel: 'off',
+          promptInput: '',
+        });
+        const readyExpectation = expect(agent.ready()).rejects.toThrow('Model not found');
+        const refreshSignal = await refreshStarted;
+
+        expect(refreshSignal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(14_999);
+        expect(refreshSignal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(refreshSignal.aborted).toBe(true);
+
+        await readyExpectation;
+        expect(messages).toContain('[model] Remote catalog refresh timed out after 15000ms');
+      } finally {
+        refreshSpy.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    test('logs provider errors from a failed remote model refresh', async () => {
+      const { core, messages } = createCoreWithWarningCapture();
+      const refreshSpy = vi.spyOn(ModelRuntime.prototype, 'refresh').mockImplementation(options =>
+        Promise.resolve(
+          options?.allowNetwork === true
+            ? {
+                aborted: false,
+                errors: new Map([['fake-provider', new Error('catalog unavailable')]]),
+              }
+            : { aborted: false, errors: new Map() }
+        )
+      );
+
+      try {
+        const agent = new Agent(core as any, mockPlatformProvider, {
+          model: 'model-name',
+          provider: 'fake-provider',
+          token: 'test-token',
+          thinkingLevel: 'off',
+          promptInput: '',
+        });
+
+        await expect(agent.ready()).rejects.toThrow('Model not found');
+        expect(messages).toContain(
+          '[model] Remote catalog refresh failed for fake-provider: catalog unavailable'
+        );
+      } finally {
+        refreshSpy.mockRestore();
+      }
+    });
+
+    test('does not refresh the remote model catalog when PI_OFFLINE is set', async () => {
+      const originalOffline = process.env.PI_OFFLINE;
+      process.env.PI_OFFLINE = '1';
+      const refreshSpy = vi
+        .spyOn(ModelRuntime.prototype, 'refresh')
+        .mockResolvedValue({ aborted: false, errors: new Map() });
+
+      try {
+        const agent = new Agent(mockCoreAdapter as any, mockPlatformProvider, {
+          model: 'model-name',
+          provider: 'fake-provider',
+          token: 'test-token',
+          thinkingLevel: 'off',
+          promptInput: '',
+        });
+
+        await expect(agent.ready()).rejects.toThrow('Model not found');
+
+        expect(refreshSpy.mock.calls.some(([options]) => options?.allowNetwork === true)).toBe(
+          false
+        );
+      } finally {
+        refreshSpy.mockRestore();
+        if (originalOffline === undefined) {
+          delete process.env.PI_OFFLINE;
+        } else {
+          process.env.PI_OFFLINE = originalOffline;
+        }
+      }
+    });
+
     test('throws error for non-existent model after extensions load', async () => {
       // Model resolution is deferred to ready() so that extension-provided
       // providers are available. A model that doesn't exist even after

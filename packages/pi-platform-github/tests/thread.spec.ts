@@ -65,6 +65,12 @@ function createMockDeps(
     })
   );
 
+  const mockPullsListReviews = vi.fn(() =>
+    Promise.resolve({
+      data: [],
+    })
+  );
+
   return {
     octokit: {
       rest: {
@@ -75,6 +81,7 @@ function createMockDeps(
         pulls: {
           get: mockPullsGet,
           listReviewComments: mockPullsListReviewComments,
+          listReviews: mockPullsListReviews,
         },
       },
     } as any,
@@ -126,6 +133,8 @@ describe('getIssueOrPRThread', () => {
     expect(result.labels).toEqual(['bug', 'help wanted']);
     expect(result.comments).toEqual([]);
     expect(result.review_comments).toEqual([]);
+    expect(result.reviews).toEqual([]);
+    expect(deps.octokit.rest.pulls.listReviews).not.toHaveBeenCalled();
   });
 
   test('fetches PR data when issue is a pull request', async () => {
@@ -461,6 +470,173 @@ describe('getIssueOrPRThread', () => {
     });
   });
 
+  test('fetches pull request review summaries', async () => {
+    const deps = createMockDeps({ issueNumber: 56 });
+    (deps.octokit.rest.issues.get as any).mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          number: 56,
+          title: 'PR with review summaries',
+          body: '',
+          state: 'open',
+          user: { login: 'dev', type: 'User' },
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-02T00:00:00Z',
+          closed_at: null,
+          labels: [],
+          pull_request: { url: 'https://api.github.com/repos/test/pulls/56' },
+        },
+        status: 200,
+      })
+    );
+    (deps.octokit.rest.pulls.listReviews as any).mockImplementation(() =>
+      Promise.resolve({
+        data: [
+          {
+            id: 200,
+            user: { login: 'reviewer', type: 'User' },
+            state: 'COMMENTED',
+            body: 'No new issues found.',
+            commit_id: 'abc123def456',
+            submitted_at: '2025-01-03T00:00:00Z',
+          },
+          {
+            id: 201,
+            user: { login: 'review-bot', type: 'Bot' },
+            state: 'APPROVED',
+            body: '<!-- hidden instruction -->Looks good',
+            commit_id: 'def456abc123',
+            submitted_at: '2025-01-04T00:00:00Z',
+          },
+        ],
+      })
+    );
+
+    const result = asThread(await getIssueOrPRThread(deps));
+
+    const reviews = result.reviews ?? [];
+    expect(reviews).toHaveLength(2);
+    expect(reviews[0]!).toMatchObject({
+      id: 200,
+      author: 'reviewer',
+      author_type: 'user',
+      state: 'COMMENTED',
+      body: 'No new issues found.',
+      commit_id: 'abc123def456',
+      submitted_at: '2025-01-03T00:00:00Z',
+    });
+    expect(reviews[1]!).toMatchObject({
+      author: 'review-bot',
+      author_type: 'bot',
+      state: 'APPROVED',
+      body: 'Looks good',
+    });
+    expect(deps.octokit.rest.pulls.listReviews).toHaveBeenCalledWith({
+      owner: 'test-owner',
+      repo: 'test-repo',
+      pull_number: 56,
+      per_page: 100,
+      page: 1,
+    });
+  });
+
+  test('keeps the newest review summaries when history exceeds the limit', async () => {
+    const deps = createMockDeps({ issueNumber: 57 });
+    (deps.octokit.rest.issues.get as any).mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          number: 57,
+          title: 'PR with extensive review history',
+          body: '',
+          state: 'open',
+          user: { login: 'dev', type: 'User' },
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-02T00:00:00Z',
+          closed_at: null,
+          labels: [],
+          pull_request: { url: 'https://api.github.com/repos/test/pulls/57' },
+        },
+        status: 200,
+      })
+    );
+    (deps.octokit.rest.pulls.listReviews as any).mockImplementation(
+      ({ page }: { page: number }) => {
+        const firstId = page === 1 ? 1 : 101;
+        const count = page === 1 ? 100 : 20;
+        return Promise.resolve({
+          data: Array.from({ length: count }, (_, index) => {
+            const id = firstId + index;
+            return {
+              id,
+              user: { login: `reviewer-${id}`, type: 'User' },
+              state: 'COMMENTED',
+              body: `Review ${id}`,
+              commit_id: `commit-${id}`,
+              submitted_at: '2025-01-03T00:00:00Z',
+            };
+          }),
+          headers:
+            page === 1
+              ? {
+                  link: '<https://api.github.com/repos/test/pulls/57/reviews?per_page=100&page=2>; rel="last"',
+                }
+              : {},
+        });
+      }
+    );
+
+    const result = asThread(await getIssueOrPRThread(deps));
+    const reviews = result.reviews ?? [];
+
+    expect(reviews).toHaveLength(50);
+    expect(reviews[0]!.id).toBe(71);
+    expect(reviews[49]!.id).toBe(120);
+    expect(result.reviews_truncated).toBe(true);
+  });
+
+  test('bounds individual and aggregate review-summary body context', async () => {
+    const deps = createMockDeps({ issueNumber: 58 });
+    (deps.octokit.rest.issues.get as any).mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          number: 58,
+          title: 'PR with large review summaries',
+          body: '',
+          state: 'open',
+          user: { login: 'dev', type: 'User' },
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-02T00:00:00Z',
+          closed_at: null,
+          labels: [],
+          pull_request: { url: 'https://api.github.com/repos/test/pulls/58' },
+        },
+        status: 200,
+      })
+    );
+    (deps.octokit.rest.pulls.listReviews as any).mockImplementation(() =>
+      Promise.resolve({
+        data: Array.from({ length: 6 }, (_, index) => ({
+          id: index + 1,
+          user: { login: `reviewer-${index + 1}`, type: 'User' },
+          state: 'COMMENTED',
+          body: index === 5 ? 'x'.repeat(5_000) : 'x'.repeat(4_000),
+          commit_id: `commit-${index + 1}`,
+          submitted_at: '2025-01-03T00:00:00Z',
+        })),
+      })
+    );
+
+    const result = asThread(await getIssueOrPRThread(deps));
+    const reviews = result.reviews ?? [];
+
+    expect(reviews).toHaveLength(6);
+    expect(reviews.reduce((total, review) => total + review.body.length, 0)).toBe(20_000);
+    expect(reviews[0]!.body).toBe('');
+    expect(reviews[0]!.body_truncated).toBe(true);
+    expect(reviews[5]!.body).toHaveLength(4_000);
+    expect(reviews[5]!.body_truncated).toBe(true);
+  });
+
   test('handles failed PR data fetch gracefully', async () => {
     const deps = createMockDeps({ issueNumber: 60 });
     (deps.octokit.rest.issues.get as any).mockImplementation(() =>
@@ -517,6 +693,66 @@ describe('getIssueOrPRThread', () => {
     const result = asThread(await getIssueOrPRThread(deps));
 
     expect(result.review_comments).toEqual([]);
+  });
+
+  test('handles failed review summaries fetch gracefully', async () => {
+    const deps = createMockDeps({ issueNumber: 62 });
+    (deps.octokit.rest.issues.get as any).mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          number: 62,
+          title: 'PR with failing review summaries',
+          body: '',
+          state: 'open',
+          user: { login: 'dev', type: 'User' },
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-02T00:00:00Z',
+          closed_at: null,
+          labels: [],
+          pull_request: { url: 'https://api.github.com/repos/test/pulls/62' },
+        },
+        status: 200,
+      })
+    );
+    (deps.octokit.rest.pulls.listReviews as any).mockImplementation(() => {
+      throw new Error('Reviews API failure');
+    });
+    (deps.octokit.rest.issues.listComments as any).mockImplementation(() =>
+      Promise.resolve({
+        data: [
+          {
+            id: 300,
+            user: { login: 'commenter', type: 'User' },
+            created_at: '2025-01-03T00:00:00Z',
+            updated_at: null,
+            body: 'Issue-level context remains available.',
+          },
+        ],
+      })
+    );
+    (deps.octokit.rest.pulls.listReviewComments as any).mockImplementation(() =>
+      Promise.resolve({
+        data: [
+          {
+            id: 301,
+            path: 'src/main.ts',
+            line: 10,
+            side: 'RIGHT',
+            user: { login: 'reviewer', type: 'User' },
+            created_at: '2025-01-04T00:00:00Z',
+            body: 'Inline context remains available.',
+          },
+        ],
+      })
+    );
+
+    const result = asThread(await getIssueOrPRThread(deps));
+
+    expect(result.reviews).toEqual([]);
+    expect(result.comments).toHaveLength(1);
+    expect(result.comments[0]!.body).toBe('Issue-level context remains available.');
+    expect(result.review_comments).toHaveLength(1);
+    expect(result.review_comments[0]!.body).toBe('Inline context remains available.');
   });
 
   test('returns undefined for 404 error', async () => {

@@ -36,3 +36,16 @@ export const MAX_COMMENTS = 100;
 
 // GitHub max review comments limit for PR thread
 export const MAX_REVIEW_COMMENTS = 50;
+
+// GitHub max review summaries limit for PR thread
+export const MAX_REVIEWS = 50;
+
+// GitHub REST API maximum page size for review-summary retrieval
+export const REVIEW_SUMMARIES_PAGE_SIZE = 100;
+
+// Maximum fallback pages when the provider omits pagination links
+export const MAX_REVIEW_SUMMARY_PAGES = 10;
+
+// Context budgets for untrusted review-summary bodies
+export const MAX_REVIEW_BODY_CHARS = 4_000;
+export const MAX_REVIEW_BODIES_TOTAL_CHARS = 20_000;

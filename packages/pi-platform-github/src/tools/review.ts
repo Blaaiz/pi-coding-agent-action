@@ -58,8 +58,13 @@ export function validateReviewEvent(event: string | undefined): void {
  * @internal Exported for testing purposes.
  */
 export function validateCreateReviewParams(params: CreateReviewParams): void {
-  if (!params.comments || params.comments.length === 0) {
-    throw new Error('At least one inline comment is required to create a review');
+  const hasInlineComments = params.comments.length > 0;
+  const hasSummary = typeof params.body === 'string' && params.body.trim() !== '';
+
+  if (!hasInlineComments && !hasSummary) {
+    throw new Error(
+      'At least one inline comment or a non-empty review body is required to create a review'
+    );
   }
   params.comments.forEach((comment, i) => validateReviewComment(comment, i));
   validateReviewEvent(params.event);
@@ -108,7 +113,30 @@ export async function createReview(
 ): Promise<{ content: { type: 'text'; text: string }[]; details: CreateReviewDetails }> {
   validateCreateReviewParams(params);
 
-  const resolvedPullNumber = params.pull_number ?? deps.context.issue.number;
+  const isCommentOnlyCurrentPR = deps.reviewPolicy === 'comment-only-current-pr';
+  const contextPullNumber = deps.context.issue.number;
+
+  if (isCommentOnlyCurrentPR) {
+    if (!Number.isInteger(contextPullNumber) || contextPullNumber < 1) {
+      throw new Error(
+        'review_policy comment-only-current-pr requires a valid pull request number in trusted platform context'
+      );
+    }
+    if (params.pull_number !== undefined && params.pull_number !== contextPullNumber) {
+      throw new Error(
+        `Review target PR #${params.pull_number} does not match trusted current PR #${contextPullNumber}`
+      );
+    }
+    if (params.event !== undefined && params.event !== 'COMMENT') {
+      throw new Error(
+        `Review event ${params.event} is blocked by review_policy comment-only-current-pr; only COMMENT is allowed`
+      );
+    }
+  }
+
+  const resolvedPullNumber = isCommentOnlyCurrentPR
+    ? contextPullNumber
+    : (params.pull_number ?? contextPullNumber);
   if (!resolvedPullNumber) {
     throw new Error(
       'Pull request number not provided and not available in context. ' +
@@ -118,7 +146,7 @@ export async function createReview(
 
   const owner = deps.context.repo.owner;
   const repo = deps.context.repo.repo;
-  const event = params.event ?? 'COMMENT';
+  const event = isCommentOnlyCurrentPR ? 'COMMENT' : (params.event ?? 'COMMENT');
   const body = params.body ?? '';
 
   deps.logger.debug(

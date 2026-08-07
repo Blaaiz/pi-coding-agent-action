@@ -23,6 +23,7 @@ export {
   type IssueOrPullRequestContext,
   type ThreadComment,
   type ReviewComment,
+  type ReviewSummary,
   type GetIssueOrPRThreadParams,
   type ReviewInlineComment,
   type CreatePullRequestParams,

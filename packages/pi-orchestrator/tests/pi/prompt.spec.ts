@@ -218,6 +218,17 @@ describe('platform-aware tool descriptions & guidelines', () => {
     expect(GET_CI_STATUS_PROMPT_GUIDELINES().join('\n')).toContain('GitHub context');
   });
 
+  test('PR diff guidance requires snapshot tokens through complete coverage', () => {
+    const guidance = GET_PR_DIFF_PROMPT_GUIDELINES().join('\n');
+
+    expect(guidance).toContain('page_token null');
+    expect(guidance).toContain('exact token');
+    expect(guidance).toContain('same PR identifiers and ignore_files');
+    expect(guidance).toContain('complete is true');
+    expect(guidance).toContain('do not claim complete coverage');
+    expect(guidance).toContain('capped');
+  });
+
   test('create review keeps the pulls.createReview API reference for all platforms', () => {
     for (const platform of getSupportedPlatforms()) {
       expect(CREATE_REVIEW_DESCRIPTION(platform)).toContain('`pulls.createReview`');

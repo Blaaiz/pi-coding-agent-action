@@ -9,7 +9,12 @@ import { describe, expect, test, vi } from 'vitest';
 import { createReview } from '@alexanderfortin/pi-platform-github';
 import type { GitHubModuleDeps } from '@alexanderfortin/pi-platform-github';
 
-function createReviewDeps(overrides: { issueNumber?: number } = {}): GitHubModuleDeps & {
+function createReviewDeps(
+  overrides: {
+    issueNumber?: number;
+    reviewPolicy?: 'unrestricted' | 'comment-only-current-pr';
+  } = {}
+): GitHubModuleDeps & {
   octokit: {
     rest: {
       pulls: {
@@ -50,6 +55,7 @@ function createReviewDeps(overrides: { issueNumber?: number } = {}): GitHubModul
       notice: vi.fn(() => {}),
       error: vi.fn(() => {}),
     },
+    ...(overrides.reviewPolicy ? { reviewPolicy: overrides.reviewPolicy } : {}),
   };
 }
 
@@ -132,6 +138,87 @@ describe('createReview', () => {
 
     const callArgs = (deps.octokit.rest.pulls.createReview as any).mock.calls[0][0];
     expect(callArgs.body).toBe('Overall looks good but a few nits');
+  });
+
+  test('creates a summary-only review without inline comments', async () => {
+    const deps = createReviewDeps();
+    const result = await createReview(deps, {
+      body: 'No issues found.',
+      event: 'COMMENT',
+      comments: [],
+    });
+
+    const callArgs = (deps.octokit.rest.pulls.createReview as any).mock.calls[0][0];
+    expect(callArgs).toMatchObject({
+      pull_number: 42,
+      body: 'No issues found.',
+      event: 'COMMENT',
+      comments: [],
+    });
+    expect(result.details.commentCount).toBe(0);
+  });
+
+  test('creates a neutral summary-only review on the trusted current PR', async () => {
+    const deps = createReviewDeps({ reviewPolicy: 'comment-only-current-pr' });
+    const result = await createReview(deps, {
+      pull_number: 42,
+      body: 'No issues found.',
+      event: 'COMMENT',
+      comments: [],
+    });
+
+    expect(deps.octokit.rest.pulls.createReview).toHaveBeenCalledWith(
+      expect.objectContaining({ pull_number: 42, event: 'COMMENT', comments: [] })
+    );
+    expect(result.details).toMatchObject({ pullRequestNumber: 42, event: 'COMMENT' });
+  });
+
+  test('blocks a review targeting a different PR under the current-PR policy', async () => {
+    const deps = createReviewDeps({ reviewPolicy: 'comment-only-current-pr' });
+
+    await expect(
+      createReview(deps, {
+        pull_number: 99,
+        body: 'No issues found.',
+        event: 'COMMENT',
+        comments: [],
+      })
+    ).rejects.toThrow(/does not match trusted current PR #42/);
+    expect(deps.octokit.rest.pulls.createReview).not.toHaveBeenCalled();
+  });
+
+  test.each(['APPROVE', 'REQUEST_CHANGES'] as const)(
+    'blocks a %s review under the comment-only policy',
+    async event => {
+      const deps = createReviewDeps({ reviewPolicy: 'comment-only-current-pr' });
+
+      await expect(
+        createReview(deps, {
+          pull_number: 42,
+          body: 'Review summary.',
+          event,
+          comments: [],
+        })
+      ).rejects.toThrow(/only COMMENT is allowed/);
+      expect(deps.octokit.rest.pulls.createReview).not.toHaveBeenCalled();
+    }
+  );
+
+  test('requires a trusted current PR under the comment-only policy', async () => {
+    const deps = createReviewDeps({
+      issueNumber: 0,
+      reviewPolicy: 'comment-only-current-pr',
+    });
+
+    await expect(
+      createReview(deps, {
+        pull_number: 42,
+        body: 'Review summary.',
+        event: 'COMMENT',
+        comments: [],
+      })
+    ).rejects.toThrow(/requires a valid pull request number in trusted platform context/);
+    expect(deps.octokit.rest.pulls.createReview).not.toHaveBeenCalled();
   });
 
   test('defaults body to empty string', async () => {

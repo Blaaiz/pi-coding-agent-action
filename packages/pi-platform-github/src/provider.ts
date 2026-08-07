@@ -23,12 +23,14 @@ import { fetchPRDiff } from './tools/pr-diff';
 import { createReview } from './tools/review';
 import { getCIStatus } from './tools/get-ci-status';
 import { getWorkflowRunLogs } from './tools/get-workflow-run-logs';
+import { resolvePlatformContext } from './context-utils';
 import type { Temporal } from '@js-temporal/polyfill';
 import type { Logger } from '@alexanderfortin/pi-orchestrator';
 import type {
   PlatformProvider,
   PlatformType,
   PlatformContext,
+  ReviewPolicy,
 } from '@alexanderfortin/pi-orchestrator';
 import type { GitHubModuleDeps } from './types';
 import type { CommentMetadata } from '@alexanderfortin/pi-orchestrator';
@@ -197,6 +199,8 @@ export interface GitHubPlatformDeps {
    * When omitted, uses the default template.
    */
   branchNameTemplate?: string;
+  /** Policy enforced for pull-request review creation. */
+  reviewPolicy?: ReviewPolicy;
 }
 
 /**
@@ -212,10 +216,15 @@ export interface GitHubPlatformDeps {
 export function createGitHubPlatformProvider(deps: GitHubPlatformDeps): PlatformProvider {
   const type = deps.platformType;
 
-  // Use the provided deps directly — no fallbacks
-  const resolvedContext = deps.context;
+  const resolvedContext = resolvePlatformContext(deps.context);
   const logger = deps.logger;
   const octokit = deps.octokit;
+
+  if (resolvedContext !== deps.context) {
+    logger.debug(
+      `[createGitHubPlatformProvider] Recovered missing context from event payload: ${resolvedContext.repo.owner}/${resolvedContext.repo.repo}#${resolvedContext.issue.number}`
+    );
+  }
 
   // Resolve the trigger
   const trigger = deps?.trigger;
@@ -226,6 +235,7 @@ export function createGitHubPlatformProvider(deps: GitHubPlatformDeps): Platform
     context: resolvedContext,
     logger,
     platformType: type,
+    ...(deps.reviewPolicy !== undefined ? { reviewPolicy: deps.reviewPolicy } : {}),
     ...(trigger !== undefined ? { trigger } : {}),
     ...(deps.branchNameTemplate !== undefined
       ? { branchNameTemplate: deps.branchNameTemplate }

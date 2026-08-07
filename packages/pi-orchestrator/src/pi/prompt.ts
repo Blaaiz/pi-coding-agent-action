@@ -125,7 +125,7 @@ export const CREATE_PULL_REQUEST_PARAM_DRY_RUN_DESCRIPTION =
  */
 export function GET_ISSUE_PR_THREAD_PROMPT_SNIPPET(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Get the full comment thread for a ${product} issue or pull request, including title, description, labels, and all comments. For PRs, also includes inline review comments.`;
+  return `Get the full comment thread for a ${product} issue or pull request, including title, description, labels, and all comments. For PRs, also includes review summaries and inline review comments.`;
 }
 
 /**
@@ -139,7 +139,7 @@ export function GET_ISSUE_PR_THREAD_PROMPT_GUIDELINES(platform: PlatformType = '
     'Use get_issue_or_pr_thread to understand the context of an issue or PR before taking action.',
     `By default, the tool fetches the current issue/PR from the ${product} context. Only provide owner/repo/issue_number when you need to fetch a different one.`,
     'Use max_comments to limit results for very long threads; defaults to 100 comments.',
-    'For pull requests, the tool also returns inline review comments (comments on specific lines of the diff).',
+    'For pull requests, the tool also returns review summaries (author, state, body, commit, and submission time) plus inline review comments.',
   ];
 }
 
@@ -150,7 +150,7 @@ export function GET_ISSUE_PR_THREAD_PROMPT_GUIDELINES(platform: PlatformType = '
  */
 export function GET_ISSUE_PR_THREAD_DESCRIPTION(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Retrieve the complete comment thread for a ${product} issue or pull request. Returns the title, description, labels, state, author, timestamps, and all comments. For pull requests, also includes inline review comments with file path and line information, plus branch names and merge status. Does NOT fetch code changes — use the get_pr_diff tool for that.`;
+  return `Retrieve the complete comment thread for a ${product} issue or pull request. Returns the title, description, labels, state, author, timestamps, and all comments. For pull requests, also includes review summaries with author, state, body, commit, and submission time; inline review comments with file path and line information; branch names; and merge status. Does NOT fetch code changes — use the get_pr_diff tool for that.`;
 }
 
 export const GET_ISSUE_PR_THREAD_PARAM_OWNER_DESCRIPTION =
@@ -222,7 +222,10 @@ export function GET_PR_DIFF_PROMPT_GUIDELINES(platform: PlatformType = 'github')
   return [
     'Use get_pr_diff to fetch the diff of a pull request when you need to understand what changed.',
     `By default, the tool fetches the diff for the current PR from the ${product} context. Only provide owner/repo/pull_number when you need to fetch a different PR.`,
-    'The diff is truncated at 1000 lines and 100KB by default. Use max_lines to increase or decrease the line limit.',
+    'The diff is paginated at up to 1000 lines and 100KB per response. Start with page_token null.',
+    'When a result includes next_page_token, call get_pr_diff again with that exact token and the same PR identifiers and ignore_files. Do not finish the review until complete is true.',
+    'If pagination reports a budget or token error, do not claim complete coverage; report that the full diff could not be reviewed.',
+    'Use max_lines to decrease the per-response line limit. Values above 1000 are capped.',
     'Use ignore_files to exclude common noisy paths (dist/, package-lock.json, etc.) from the diff.',
   ];
 }
@@ -234,7 +237,7 @@ export function GET_PR_DIFF_PROMPT_GUIDELINES(platform: PlatformType = 'github')
  */
 export function GET_PR_DIFF_DESCRIPTION(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Fetch the diff of a ${product} pull request. Returns the diff as a string, truncated if too large. Useful for understanding what code changes a PR introduces before reviewing or modifying them.`;
+  return `Fetch a snapshot-bound page of a ${product} pull request diff. Start with page_token null, then pass each exact next_page_token until complete is true. Never claim complete review coverage after a pagination error.`;
 }
 
 export const GET_PR_DIFF_PARAM_OWNER_DESCRIPTION =
@@ -247,7 +250,10 @@ export const GET_PR_DIFF_PARAM_PULL_NUMBER_DESCRIPTION =
   'Pull request number. If not provided, uses the current PR from context.';
 
 export const GET_PR_DIFF_PARAM_MAX_LINES_DESCRIPTION =
-  'Maximum number of diff lines to return. Defaults to 1000 (or the action-level diff_max_lines input). Use for limiting very large diffs.';
+  'Maximum number of diff lines to return in this page. Defaults to 1000 (or the action-level diff_max_lines input) and is capped at 1000.';
+
+export const GET_PR_DIFF_PARAM_PAGE_TOKEN_DESCRIPTION =
+  'Opaque one-time continuation token. Pass null for the first page, then pass the exact next_page_token returned by the previous page.';
 
 export const GET_PR_DIFF_PARAM_IGNORE_FILES_DESCRIPTION =
   'List of file paths to exclude from the diff. Supports exact file paths (e.g. "package-lock.json") and directory prefixes (e.g. "dist/" to exclude everything under dist/). Matching is literal — glob patterns (e.g. "*.min.js") are NOT supported. Useful for filtering out generated files, build artifacts, or vendored dependencies.';
@@ -256,7 +262,7 @@ export const GET_PR_DIFF_PARAM_IGNORE_FILES_DESCRIPTION =
 // Create Pull Request Review
 //
 export const CREATE_REVIEW_PROMPT_SNIPPET =
-  'Create a pull request review with inline comments anchored to specific lines of the diff. This is the best way to provide line-by-line code review feedback.';
+  'Create a pull request review with an optional summary and inline comments anchored to specific lines of the diff.';
 
 export const CREATE_REVIEW_PROMPT_GUIDELINES = [
   'Use create_pull_request_review to post inline review comments anchored to specific diff lines. This is much more useful than top-level comments because reviewers can see findings directly in the diff context.',
@@ -265,7 +271,7 @@ export const CREATE_REVIEW_PROMPT_GUIDELINES = [
   'For multi-line comments, set `start_line` to the first line and `line` to the last line of the range.',
   'The `event` parameter controls the review type: COMMENT (default, neutral feedback), APPROVE (approve the PR), or REQUEST_CHANGES (request changes before merging).',
   'A `body` (summary comment) is optional but recommended — it provides context for the overall review.',
-  'At least one inline comment is required. To post only a summary review comment without inline comments, use a regular PR comment instead.',
+  'Provide at least one inline comment or a non-empty `body`. A summary-only review may use an empty `comments` array.',
   'Make sure line numbers reference the correct version of the file. Use the `get_pr_diff` tool first to understand the diff and verify line numbers.',
 ];
 
@@ -280,7 +286,7 @@ export const CREATE_REVIEW_PROMPT_GUIDELINES = [
  */
 export function CREATE_REVIEW_DESCRIPTION(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Create a pull request review with inline comments anchored to specific lines of the diff. Posts a ${product} Pull Request Review using the \`pulls.createReview\` API with comments positioned on specific lines. Each comment is anchored to a file path and line number in the diff.`;
+  return `Create a pull request review with an optional summary and optional inline comments anchored to specific lines of the diff. Posts a ${product} Pull Request Review using the \`pulls.createReview\` API. Provide at least one inline comment or a non-empty summary body.`;
 }
 
 export const CREATE_REVIEW_PARAM_PULL_NUMBER_DESCRIPTION =
@@ -293,7 +299,7 @@ export const CREATE_REVIEW_PARAM_EVENT_DESCRIPTION =
   'Review event type: COMMENT (default, neutral feedback), APPROVE (approve the PR), or REQUEST_CHANGES (request changes before merging).';
 
 export const CREATE_REVIEW_PARAM_COMMENTS_DESCRIPTION =
-  'Array of inline comments. Each comment requires: path (file path), line (line number in the diff), and body (Markdown comment). Optional: side (LEFT=old or RIGHT=new, default RIGHT), start_line (for multi-line comments).';
+  'Array of inline comments. May be empty when the review body is non-empty. Each comment requires: path (file path), line (line number in the diff), and body (Markdown comment). Optional: side (LEFT=old or RIGHT=new, default RIGHT), start_line (for multi-line comments).';
 
 export const CREATE_REVIEW_PARAM_COMMENT_PATH_DESCRIPTION =
   'Repository-relative file path (e.g., "src/main.ts").';

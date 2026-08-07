@@ -12,6 +12,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import {
+  createDiffPaginationStore,
   executeGetPRDiff,
   type DiffConfig,
   type PlatformProvider,
@@ -46,6 +47,7 @@ const diffParams = (
     repo: null,
     pull_number: null,
     max_lines: null,
+    page_token: null,
     ignore_files: null,
     ...overrides,
   }) as Parameters<typeof executeGetPRDiff>[0];
@@ -99,9 +101,69 @@ describe('executeGetPRDiff (extracted handler)', () => {
       provider
     );
 
-    expect(result.content[0]!.text).toBe('PR #9 Diff:\n```diff\n' + diff + '\n```');
+    expect(result.content[0]!.text).toBe(
+      'PR #9 Diff:\n```diff\n' +
+        diff +
+        '\n```\nPage 1; diff lines 1-2 of 2. Complete diff retrieved (complete: true); no next_page_token remains.'
+    );
     expect(result.details).toMatchObject({ pull_number: 9, truncated: false });
-    expect(result.details.lines).toBe(diff.split('\n').length);
+    expect(result.details.lines).toBe(2);
+  });
+
+  test('uses one snapshot and exact tokens until the complete diff is retrieved', async () => {
+    const diff = Array.from({ length: 2_500 }, (_, index) => `line ${index + 1}`).join('\n');
+    const { provider, getPRDiff } = buildProvider(diff);
+    const store = createDiffPaginationStore();
+
+    const firstPage = await executeGetPRDiff(
+      diffParams({ owner: 'o', repo: 'r', pull_number: 9, max_lines: 1_000 }),
+      provider,
+      undefined,
+      store
+    );
+    expect(firstPage.details).toMatchObject({
+      total_lines: 2_500,
+      start_line: 1,
+      end_line: 1_000,
+      truncated: true,
+      complete: false,
+    });
+    expect(firstPage.details.next_page_token).toBeTypeOf('string');
+
+    const secondPage = await executeGetPRDiff(
+      diffParams({
+        owner: 'o',
+        repo: 'r',
+        pull_number: 9,
+        max_lines: 1_000,
+        page_token: firstPage.details.next_page_token!,
+      }),
+      provider,
+      undefined,
+      store
+    );
+    const finalPage = await executeGetPRDiff(
+      diffParams({
+        owner: 'o',
+        repo: 'r',
+        pull_number: 9,
+        max_lines: 1_000,
+        page_token: secondPage.details.next_page_token!,
+      }),
+      provider,
+      undefined,
+      store
+    );
+    expect(finalPage.details).toMatchObject({
+      total_lines: 2_500,
+      start_line: 2_001,
+      end_line: 2_500,
+      truncated: false,
+      complete: true,
+    });
+    expect(finalPage.details.next_page_token).toBeUndefined();
+    expect(finalPage.content[0]!.text).toContain('Complete diff retrieved');
+    expect(getPRDiff).toHaveBeenCalledTimes(1);
   });
 
   test('forwards merged ignore_files to the provider and echoes them in details', async () => {
@@ -127,7 +189,7 @@ describe('executeGetPRDiff (extracted handler)', () => {
 
     expect(result.details.truncated).toBe(true);
     expect(result.details.truncated_reason).toBe('lines');
-    expect(result.content[0]!.text).toContain('truncated at 10 lines');
+    expect(result.details.next_page_token).toBeTypeOf('string');
   });
 
   test('propagates provider errors', async () => {

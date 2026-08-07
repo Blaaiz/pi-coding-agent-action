@@ -6,7 +6,7 @@
  */
 
 import type { Temporal } from '@js-temporal/polyfill';
-import type { CreateReactionType, PlatformProvider } from './platform';
+import type { CreateReactionType, PlatformProvider, ReviewPolicy } from './platform';
 
 /**
  * Platform-neutral logging interface.
@@ -223,6 +223,8 @@ export interface PiConfig extends DiffConfig {
    * - `string[]`: load only the listed tools (validated against available tools after extension loading)
    */
   loadedTools?: string[];
+  /** Runtime policy for pull-request review creation. */
+  reviewPolicy?: ReviewPolicy;
   baseUrl?: string;
   exportSessionHtml?: boolean;
   exportSessionJsonl?: boolean;

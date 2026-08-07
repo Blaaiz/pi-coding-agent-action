@@ -8,12 +8,14 @@
 
 export {
   type PlatformType,
+  type ReviewPolicy,
   type PlatformContext,
   type PlatformProvider,
   type IssueOrPullRequestContext,
   type IssueOrPRThread,
   type ThreadComment,
   type ReviewComment,
+  type ReviewSummary,
   type GetIssueOrPRThreadParams,
   type CreatePullRequestParams,
   type CreatePullRequestDetails,

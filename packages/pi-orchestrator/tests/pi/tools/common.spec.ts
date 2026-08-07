@@ -20,6 +20,7 @@ function createMockIssue(overrides?: Partial<IssueOrPRThread>): IssueOrPRThread 
     base_branch: undefined,
     head_sha: undefined,
     comments: [],
+    reviews: [],
     review_comments: [],
     ...overrides,
   };
@@ -43,6 +44,7 @@ function createMockPR(overrides?: Partial<IssueOrPRThread>): IssueOrPRThread {
     head_sha: 'abc123',
     body: 'PR body',
     comments: [],
+    reviews: [],
     review_comments: [],
     ...overrides,
   };
@@ -197,6 +199,58 @@ describe('formatThreadAsText', () => {
     expect(result).toContain('This needs input validation');
     expect(result).toContain('**src/auth.ts L23 [old]** (@reviewer2):');
     expect(result).toContain('Add error handling');
+  });
+
+  test('formats PR review summaries, including summary-only reviews', () => {
+    const thread = createMockPR({
+      reviews: [
+        {
+          id: 101,
+          author: 'reviewer1',
+          author_type: 'user',
+          state: 'COMMENTED',
+          body: 'No new issues found.',
+          commit_id: 'abc123def4567890',
+          submitted_at: '2024-01-04T00:00:00Z',
+        },
+        {
+          id: 102,
+          author: 'review-bot',
+          author_type: 'bot',
+          state: 'APPROVED',
+          body: '',
+          commit_id: null,
+          submitted_at: null,
+        },
+      ],
+    });
+
+    const result = formatThreadAsText(thread);
+
+    expect(result).toContain('Reviews (2):');
+    expect(result).toContain(
+      '@reviewer1 — COMMENTED on commit abc123def456 at 2024-01-04T00:00:00Z'
+    );
+    expect(result).toContain('No new issues found.');
+    expect(result).toContain('@review-bot (bot) — APPROVED');
+  });
+
+  test('does not show review summaries for issues', () => {
+    const thread = createMockIssue({
+      reviews: [
+        {
+          id: 101,
+          author: 'reviewer',
+          author_type: 'user',
+          state: 'COMMENTED',
+          body: 'Issue review should not render',
+          commit_id: null,
+          submitted_at: null,
+        },
+      ],
+    });
+
+    expect(formatThreadAsText(thread)).not.toContain('Reviews (');
   });
 
   test('does not show review comments section for issues', () => {

@@ -78,6 +78,11 @@ describe('gatherActionsConfig', () => {
   });
 
   describe('default values', () => {
+    test('reviewPolicy defaults to unrestricted', () => {
+      const config = gatherActionsConfig();
+      expect(config.reviewPolicy).toBe('unrestricted');
+    });
+
     test('loadBuiltinExtensions defaults to true', () => {
       const config = gatherActionsConfig();
       expect(config.loadBuiltinExtensions).toBe(true);
@@ -96,6 +101,18 @@ describe('gatherActionsConfig', () => {
     test('autoCompaction defaults to false', () => {
       const config = gatherActionsConfig();
       expect(config.autoCompaction).toBe(false);
+    });
+  });
+
+  describe('review policy', () => {
+    test('parses comment-only-current-pr', () => {
+      mockCore({ review_policy: 'comment-only-current-pr' });
+      expect(gatherActionsConfig().reviewPolicy).toBe('comment-only-current-pr');
+    });
+
+    test('rejects an unknown policy', () => {
+      mockCore({ review_policy: 'neutral-ish' });
+      expect(() => gatherActionsConfig()).toThrow(/Invalid review_policy/);
     });
   });
 

@@ -146,6 +146,7 @@ export async function run() {
     context: platformContext,
     logger: coreAdapter,
     platformType,
+    ...(config.reviewPolicy ? { reviewPolicy: config.reviewPolicy } : {}),
     ...(triggerValue ? { trigger: triggerValue } : {}),
     ...(branchNameTemplate ? { branchNameTemplate } : {}),
   });

@@ -51,6 +51,8 @@ type SummarizationRetryAttemptStartEvent = Extract<
   { type: 'summarization_retry_attempt_start' }
 >;
 
+const MODEL_CATALOG_REFRESH_TIMEOUT_MS = 15_000;
+
 /**
  * Pi coding agent for headless execution inside GitHub Actions.
  *
@@ -146,7 +148,13 @@ export class Agent {
 
     if (this.config.token) {
       this.logger.debug(`[auth] Setting api_key token for ${this.config.provider} provider`);
-      await this.modelRuntime.setRuntimeApiKey(this.config.provider, this.config.token);
+      // The action always receives an explicit provider/model. Keep startup
+      // deterministic by restoring bundled/persisted catalogs without a
+      // network refresh; if the requested model is still missing after
+      // extensions load, a bounded on-demand refresh below gets one chance.
+      await this.modelRuntime.setRuntimeApiKey(this.config.provider, this.config.token, {
+        allowNetwork: false,
+      });
     }
 
     if (this.config.baseUrl) {
@@ -183,7 +191,44 @@ export class Agent {
 
     // Resolve the model AFTER extensions have loaded — extensions that call
     // pi.registerProvider() will have populated the model registry by now.
-    const foundModel = this.modelRuntime.getModel(this.config.provider, this.config.model);
+    let foundModel = this.modelRuntime.getModel(this.config.provider, this.config.model);
+    if (!foundModel && process.env.PI_OFFLINE === undefined) {
+      this.logger.debug(
+        `[model] ${this.config.provider}/${this.config.model} is not in the local catalog; ` +
+          `attempting a bounded remote refresh`
+      );
+      const refreshController = new AbortController();
+      const refreshTimeout = setTimeout(
+        () => refreshController.abort(),
+        MODEL_CATALOG_REFRESH_TIMEOUT_MS
+      );
+      try {
+        const refreshResult = await this.modelRuntime.refresh({
+          allowNetwork: true,
+          force: true,
+          signal: refreshController.signal,
+        });
+        if (refreshResult.aborted) {
+          this.logger.warning(
+            `[model] Remote catalog refresh timed out after ${MODEL_CATALOG_REFRESH_TIMEOUT_MS}ms`
+          );
+        }
+        for (const [provider, error] of refreshResult.errors) {
+          this.logger.warning(
+            `[model] Remote catalog refresh failed for ${provider}: ${error.message}`
+          );
+        }
+      } finally {
+        clearTimeout(refreshTimeout);
+      }
+      foundModel = this.modelRuntime.getModel(this.config.provider, this.config.model);
+    } else if (!foundModel) {
+      this.logger.debug(
+        `[model] ${this.config.provider}/${this.config.model} is not in the local catalog; ` +
+          `skipping remote refresh because PI_OFFLINE is set`
+      );
+    }
+
     if (foundModel) {
       this.model = foundModel;
     } else {
