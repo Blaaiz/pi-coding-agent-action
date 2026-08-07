@@ -2,16 +2,25 @@
  * @file Issue/PR thread data fetching.
  *
  * Retrieves the complete thread (metadata + comments) for a GitHub issue or PR,
- * including inline review comments for pull requests. Used by the
+ * including review summaries and inline review comments for pull requests. Used by the
  * `get_issue_or_pr_thread` Pi tool via the platform provider.
  */
 
-import { MAX_COMMENTS, MAX_REVIEW_COMMENTS } from '../constants';
+import {
+  MAX_COMMENTS,
+  MAX_REVIEW_BODIES_TOTAL_CHARS,
+  MAX_REVIEW_BODY_CHARS,
+  MAX_REVIEW_COMMENTS,
+  MAX_REVIEW_SUMMARY_PAGES,
+  MAX_REVIEWS,
+  REVIEW_SUMMARIES_PAGE_SIZE,
+} from '../constants';
 import { sanitizeContent } from '../sanitize';
 import type {
   GitHubModuleDeps,
   ThreadComment,
   ReviewComment,
+  ReviewSummary,
   IssueOrPRThread,
   GetIssueOrPRThreadParams,
 } from '../types';
@@ -237,6 +246,121 @@ async function fetchPRReviewComments(
   }
 }
 
+/** Map a GitHub pull-request review to the platform-neutral summary shape. */
+export function mapReviewSummary(
+  review: RestEndpointMethodTypes['pulls']['listReviews']['response']['data'][number]
+): ReviewSummary {
+  const sanitizedBody = sanitizeContent(review.body ?? '');
+  const bodyWasTruncated = sanitizedBody.length > MAX_REVIEW_BODY_CHARS;
+
+  return {
+    id: review.id,
+    author: review.user?.login ?? 'unknown',
+    author_type: review.user?.type === 'Bot' ? 'bot' : 'user',
+    state: review.state,
+    body: sanitizedBody.slice(0, MAX_REVIEW_BODY_CHARS),
+    ...(bodyWasTruncated ? { body_truncated: true } : {}),
+    commit_id: review.commit_id ?? null,
+    submitted_at: review.submitted_at ?? null,
+  };
+}
+
+interface ReviewHistoryResult {
+  reviews: ReviewSummary[];
+  truncated: boolean;
+}
+
+function parseLastPage(linkHeader: string | undefined): number | undefined {
+  const lastLink = linkHeader?.split(',').find(link => /rel="last"/.test(link));
+  const pageMatch = lastLink?.match(/[?&]page=(\d+)/);
+  const page = pageMatch?.[1] ? Number.parseInt(pageMatch[1], 10) : undefined;
+  return page && page > 0 ? page : undefined;
+}
+
+/** Keep the newest review bodies within the aggregate LLM context budget. */
+function applyReviewBodyBudget(reviews: ReviewSummary[]): ReviewSummary[] {
+  let remainingChars = MAX_REVIEW_BODIES_TOTAL_CHARS;
+  const boundedReviews = new Array<ReviewSummary>(reviews.length);
+
+  for (let index = reviews.length - 1; index >= 0; index--) {
+    const review = reviews[index]!;
+    const boundedBody = review.body.slice(0, remainingChars);
+    const bodyWasTruncated = boundedBody.length < review.body.length;
+    remainingChars -= boundedBody.length;
+    boundedReviews[index] = {
+      ...review,
+      body: boundedBody,
+      ...(review.body_truncated || bodyWasTruncated ? { body_truncated: true } : {}),
+    };
+  }
+
+  return boundedReviews;
+}
+
+/** Fetch pull-request review summaries, including reviews without inline comments. */
+async function fetchPRReviews(
+  deps: GitHubModuleDeps,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  maxReviews: number = MAX_REVIEWS
+): Promise<ReviewHistoryResult> {
+  try {
+    const fetchPage = (page: number) =>
+      deps.octokit.rest.pulls.listReviews({
+        owner,
+        repo,
+        pull_number: pullNumber,
+        per_page: REVIEW_SUMMARIES_PAGE_SIZE,
+        page,
+      });
+
+    const firstResponse = await fetchPage(1);
+    let candidateReviews = firstResponse.data;
+    let historyWasTruncated = candidateReviews.length > maxReviews;
+
+    if (firstResponse.data.length === REVIEW_SUMMARIES_PAGE_SIZE) {
+      const lastPage = parseLastPage(firstResponse.headers?.link);
+
+      if (lastPage && lastPage > 1) {
+        const lastResponse = await fetchPage(lastPage);
+        candidateReviews = lastResponse.data;
+
+        if (lastResponse.data.length < maxReviews) {
+          const previousPageReviews =
+            lastPage === 2 ? firstResponse.data : (await fetchPage(lastPage - 1)).data;
+          candidateReviews = [...previousPageReviews, ...lastResponse.data];
+        }
+        historyWasTruncated = true;
+      } else {
+        let currentPageReviews = firstResponse.data;
+        let page = 2;
+
+        while (
+          currentPageReviews.length === REVIEW_SUMMARIES_PAGE_SIZE &&
+          page <= MAX_REVIEW_SUMMARY_PAGES
+        ) {
+          currentPageReviews = (await fetchPage(page)).data;
+          candidateReviews = [...candidateReviews, ...currentPageReviews].slice(-maxReviews);
+          page++;
+        }
+
+        historyWasTruncated =
+          historyWasTruncated || currentPageReviews.length === REVIEW_SUMMARIES_PAGE_SIZE;
+      }
+    }
+
+    const newestReviews = candidateReviews.slice(-maxReviews).map(mapReviewSummary);
+    return {
+      reviews: applyReviewBodyBudget(newestReviews),
+      truncated: historyWasTruncated,
+    };
+  } catch (_e) {
+    deps.logger.debug(`[fetchPRReviews] Failed to fetch review summaries, continuing`);
+    return { reviews: [], truncated: false };
+  }
+}
+
 /**
  * Determine the state of an issue or pull request.
  *
@@ -263,7 +387,9 @@ function buildThreadResult(
   isPullRequest: boolean,
   prData?: RestEndpointMethodTypes['pulls']['get']['response']['data'],
   comments?: ThreadComment[],
-  reviewComments?: ReviewComment[]
+  reviewComments?: ReviewComment[],
+  reviews?: ReviewSummary[],
+  reviewsTruncated?: boolean
 ): IssueOrPRThread {
   return {
     number: issue.number,
@@ -285,14 +411,16 @@ function buildThreadResult(
     head_sha: prData?.head.sha,
     comments: comments ?? [],
     review_comments: reviewComments ?? [],
+    reviews: reviews ?? [],
+    ...(reviewsTruncated ? { reviews_truncated: true } : {}),
   };
 }
 
 /**
  * Fetch the complete thread (metadata + comments) for a GitHub issue or PR.
  *
- * For pull requests, also fetches inline review comments (comments on
- * specific lines of the diff) in addition to issue-level comments.
+ * For pull requests, also fetches review summaries and inline review comments
+ * in addition to issue-level comments.
  *
  * @param deps - Module dependencies.
  * @param params - Optional parameters to override the default owner, repo,
@@ -317,22 +445,35 @@ export async function getIssueOrPRThread(
 
     const prData = isPullRequest ? await fetchPRData(deps, owner, repo, issueNumber) : undefined;
 
-    // Fetch issue-level comments and PR review comments in parallel for PRs
+    // Fetch issue-level comments, review summaries, and inline review comments in parallel for PRs
     let reviewComments: ReviewComment[] = [];
+    let reviews: ReviewSummary[] = [];
+    let reviewsTruncated = false;
     let comments: ThreadComment[];
 
     if (isPullRequest) {
-      const [issueComments, prReviewComments] = await Promise.all([
+      const [issueComments, prReviewComments, prReviews] = await Promise.all([
         fetchThreadComments(deps, owner, repo, issueNumber, maxComments),
         fetchPRReviewComments(deps, owner, repo, issueNumber),
+        fetchPRReviews(deps, owner, repo, issueNumber),
       ]);
       comments = issueComments;
       reviewComments = prReviewComments;
+      reviews = prReviews.reviews;
+      reviewsTruncated = prReviews.truncated;
     } else {
       comments = await fetchThreadComments(deps, owner, repo, issueNumber, maxComments);
     }
 
-    return buildThreadResult(issue, isPullRequest, prData, comments, reviewComments);
+    return buildThreadResult(
+      issue,
+      isPullRequest,
+      prData,
+      comments,
+      reviewComments,
+      reviews,
+      reviewsTruncated
+    );
   } catch (error) {
     if (error instanceof Error && 'status' in error && error.status === 404) {
       deps.logger.debug(`[getIssueOrPRThread] Issue/PR #${issueNumber} not found`);

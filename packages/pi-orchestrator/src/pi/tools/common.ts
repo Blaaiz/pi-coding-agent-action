@@ -4,7 +4,7 @@
  * Structure:
  *   - Pure render helpers (`formatThreadHeader`, `formatThreadTimestamps`,
  *     `formatThreadLabels`, `formatPRFields`, `formatThreadBody`,
- *     `formatThreadComments`, `formatReviewComments`) — each is a small
+ *     `formatThreadComments`, `formatReviewSummaries`, `formatReviewComments`) — each is a small
  *     function that pushes 0–N lines into an output array. All exported
  *     for direct unit testing.
  *   - `formatThreadAsText` — the entry point. Composes the helpers in
@@ -16,11 +16,12 @@ import type {
   IssueOrPRThread,
   ThreadComment,
   ReviewComment,
+  ReviewSummary,
   ReviewInlineComment,
 } from '../../platform';
 
 // Re-export so existing callers can keep importing from one place.
-export type { IssueOrPRThread, ThreadComment, ReviewComment };
+export type { IssueOrPRThread, ThreadComment, ReviewComment, ReviewSummary };
 
 // ---------------------------------------------------------------------------
 // Render helpers (each returns a `string[]` to be concatenated)
@@ -137,6 +138,33 @@ export function formatReviewComments(reviewComments: ReviewComment[] | undefined
   return lines;
 }
 
+/** Render pull-request review summaries, including summary-only reviews. */
+export function formatReviewSummaries(
+  reviews: ReviewSummary[] | undefined,
+  historyTruncated = false
+): string[] {
+  if (!reviews || reviews.length === 0) {
+    return [];
+  }
+  const lines: string[] = ['', `Reviews (${reviews.length}):`];
+  reviews.forEach((review, i) => {
+    const bot = review.author_type === 'bot' ? ' (bot)' : '';
+    const commit = review.commit_id ? ` on commit ${review.commit_id.slice(0, 12)}` : '';
+    const submitted = review.submitted_at ? ` at ${review.submitted_at}` : '';
+    lines.push(`  ${i + 1}. @${review.author}${bot} — ${review.state}${commit}${submitted}`);
+    if (review.body.trim() !== '') {
+      lines.push(`     ${review.body}`);
+    }
+    if (review.body_truncated) {
+      lines.push('     [review body truncated]');
+    }
+  });
+  if (historyTruncated) {
+    lines.push(`  [review history truncated to the latest ${reviews.length} reviews]`);
+  }
+  return lines;
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -156,6 +184,10 @@ export function formatThreadAsText(thread: IssueOrPRThread): string {
     '', // separator before body / comments
     ...formatThreadBody(thread),
     ...formatThreadComments(thread.comments),
+    ...formatReviewSummaries(
+      thread.is_pull_request ? thread.reviews : undefined,
+      thread.is_pull_request ? thread.reviews_truncated : false
+    ),
     ...formatReviewComments(thread.is_pull_request ? thread.review_comments : undefined),
   ];
 

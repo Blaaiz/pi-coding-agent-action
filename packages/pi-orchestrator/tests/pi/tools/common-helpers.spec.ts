@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import {
   formatPRFields,
   formatReviewComments,
+  formatReviewSummaries,
   formatThreadBody,
   formatThreadComments,
   formatThreadHeader,
@@ -20,6 +21,7 @@ import {
 import type {
   IssueOrPRThread,
   ReviewComment,
+  ReviewSummary,
   ThreadComment,
 } from '@alexanderfortin/pi-orchestrator';
 
@@ -41,6 +43,7 @@ function buildThread(overrides: Partial<IssueOrPRThread> = {}): IssueOrPRThread 
     base_branch: undefined,
     head_sha: undefined,
     comments: [],
+    reviews: [],
     review_comments: [],
     ...overrides,
   };
@@ -67,6 +70,19 @@ function buildReviewComment(overrides: Partial<ReviewComment> = {}): ReviewComme
     author_type: 'user',
     created_at: '2024-03-01T00:00:00Z',
     body: 'inline review comment',
+    ...overrides,
+  };
+}
+
+function buildReviewSummary(overrides: Partial<ReviewSummary> = {}): ReviewSummary {
+  return {
+    id: 200,
+    author: 'dana',
+    author_type: 'user',
+    state: 'COMMENTED',
+    body: 'review summary',
+    commit_id: '0123456789abcdef',
+    submitted_at: '2024-03-02T00:00:00Z',
     ...overrides,
   };
 }
@@ -275,6 +291,53 @@ describe('formatThreadComments', () => {
   test('appends "(bot)" when author is a bot', () => {
     const lines = formatThreadComments([buildComment({ author: 'renovate', author_type: 'bot' })]);
     expect(lines[1]).toContain('@renovate (bot)');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// formatReviewSummaries
+// ---------------------------------------------------------------------------
+
+describe('formatReviewSummaries', () => {
+  test('returns [] when reviews are missing or empty', () => {
+    expect(formatReviewSummaries(undefined)).toEqual([]);
+    expect(formatReviewSummaries([])).toEqual([]);
+  });
+
+  test('renders state, author, commit, timestamp, and body', () => {
+    const lines = formatReviewSummaries([buildReviewSummary()]);
+
+    expect(lines[0]).toBe('');
+    expect(lines[1]).toBe('Reviews (1):');
+    expect(lines[2]).toContain('@dana — COMMENTED');
+    expect(lines[2]).toContain('on commit 0123456789ab');
+    expect(lines[2]).toContain('at 2024-03-02T00:00:00Z');
+    expect(lines[3]).toBe('     review summary');
+  });
+
+  test('marks bots and omits unavailable optional metadata', () => {
+    const lines = formatReviewSummaries([
+      buildReviewSummary({
+        author: 'review-bot',
+        author_type: 'bot',
+        body: '',
+        commit_id: null,
+        submitted_at: null,
+      }),
+    ]);
+
+    expect(lines[2]).toBe('  1. @review-bot (bot) — COMMENTED');
+    expect(lines).toHaveLength(3);
+  });
+
+  test('marks body and history truncation explicitly', () => {
+    const lines = formatReviewSummaries(
+      [buildReviewSummary({ body: 'partial review', body_truncated: true })],
+      true
+    );
+
+    expect(lines).toContain('     [review body truncated]');
+    expect(lines).toContain('  [review history truncated to the latest 1 reviews]');
   });
 });
 

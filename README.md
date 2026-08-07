@@ -155,7 +155,7 @@ When using the `prompt` input, the action still enriches the prompt with issue/P
 
 #### PR Review with Existing Context
 
-When running automated PR reviews (e.g. on `pull_request: [opened, synchronize]`), you can instruct the agent to fetch existing review comments before reviewing. This prevents duplicate feedback and provides continuity across re-runs:
+When running automated PR reviews (e.g. on `pull_request: [opened, synchronize]`), you can instruct the agent to fetch existing review history before reviewing. This prevents duplicate feedback and provides continuity across re-runs:
 
 ```yaml
 on:
@@ -184,13 +184,13 @@ jobs:
           review_policy: comment-only-current-pr
           prompt: |
             Review this pull request. Before starting, use get_issue_or_pr_thread to
-            fetch any existing review comments so you don't duplicate feedback that
+            fetch any existing review history so you don't duplicate feedback that
             has already been given. Focus on issues, bugs, and security concerns.
             Post your findings as a PR review when done.
 ```
 
 > [!TIP]
-> The `get_issue_or_pr_thread` tool returns both regular comments and inline review comments (with file path and line information). Telling the agent to call it first is all you need to provide full review context — no special configuration required.
+> The `get_issue_or_pr_thread` tool returns regular comments, the latest review summaries (author, state, bounded body, commit SHA, and submission time), and inline review comments with file and line information. Telling the agent to call it first provides continuity across review runs without special configuration; the output marks truncated review history or bodies explicitly.
 
 > [!IMPORTANT]
 > For a neutral automated reviewer, set `review_policy: comment-only-current-pr`. The action then binds `create_pull_request_review` to the trusted current PR context and rejects `APPROVE`, `REQUEST_CHANGES`, or a different PR number before any platform API call. Prompt instructions alone are not a security boundary.
@@ -852,7 +852,7 @@ The action extends Pi with the following built-in GitHub tools:
 | `create_pull_request_review` | Creates a pull request review with a summary body, inline comments anchored to specific diff lines, or both. Posts a GitHub Pull Request Review using the `pulls.createReview` API. Supports summary-only reviews, multi-line comments, diff side selection (LEFT/RIGHT), and review events (COMMENT, APPROVE, REQUEST_CHANGES). |
 | `create_pull_request` | Creates a new pull request by detecting file changes, creating a branch, committing changes via GitHub API, and opening the PR. Supports `dry_run` mode for testing without actual PR creation. |
 | `get_ci_status` | Checks the CI/CD status for a pull request or commit ref. Returns both check runs and workflow runs with their statuses, conclusions, and URLs. Accepts optional `pull_number`, `ref`, `status`, and `conclusion` filters. For failed workflow runs, use the returned `run_id` with `get_workflow_run_logs` to fetch detailed job logs. |
-| `get_issue_or_pr_thread` | Retrieves the full thread of an issue or pull request including title, body, state, labels, branch info (for PRs), all comments, and review comments (inline comments on specific lines of the diff) for PRs. Useful for understanding the full context before making changes. |
+| `get_issue_or_pr_thread` | Retrieves the full thread of an issue or pull request including title, body, state, labels, branch info, all comments, review summaries (author, state, body, commit SHA, and submission time), and inline review comments for PRs. Useful for understanding the full context before making changes. |
 | `get_pr_diff` | Fetches the diff of a pull request on demand. Useful when the agent needs to understand what changed in a PR, e.g. for code reviews or addressing review feedback. Supports configurable `max_lines` truncation (default: 1000), max byte size cap (default: 100KB), and ignore patterns to filter out noisy paths. |
 | `get_workflow_run_logs` | Fetches job logs for a specific GitHub Actions workflow run to diagnose CI failures. Lists all jobs for a run and downloads their logs, truncated to 50KB by default (configurable via `max_bytes`). |
 | `update_pull_request` | Updates an existing pull request by pushing new commits to the PR branch and optionally updating the title and/or description. Supports `dry_run` mode for testing without actual modifications. |

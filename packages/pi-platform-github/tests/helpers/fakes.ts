@@ -340,6 +340,7 @@ export function createFakeThread(overrides?: Partial<IssueOrPRThread>): IssueOrP
     base_branch: undefined,
     head_sha: undefined,
     comments: [],
+    reviews: [],
     review_comments: [],
     ...overrides,
   };

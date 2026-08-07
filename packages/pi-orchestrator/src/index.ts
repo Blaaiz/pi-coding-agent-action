@@ -23,6 +23,7 @@ export {
   formatPRFields,
   formatThreadBody,
   formatThreadComments,
+  formatReviewSummaries,
   formatReviewComments,
 } from './pi/tools/common';
 export {
@@ -100,6 +101,7 @@ export type {
   IssueOrPRThread,
   ThreadComment,
   ReviewComment,
+  ReviewSummary,
   GetIssueOrPRThreadParams,
   CreatePullRequestParams,
   CreatePullRequestDetails,

@@ -15,6 +15,7 @@ export {
   type IssueOrPRThread,
   type ThreadComment,
   type ReviewComment,
+  type ReviewSummary,
   type GetIssueOrPRThreadParams,
   type CreatePullRequestParams,
   type CreatePullRequestDetails,

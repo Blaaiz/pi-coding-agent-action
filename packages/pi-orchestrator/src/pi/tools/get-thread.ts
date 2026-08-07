@@ -74,6 +74,7 @@ function createNotFoundResult(): AgentToolResult<IssueOrPRThread> {
       base_branch: undefined,
       head_sha: undefined,
       comments: [],
+      reviews: [],
       review_comments: [],
     },
   };
@@ -113,6 +114,7 @@ export function getIssueOrPRThreadToolFactory(provider: PlatformProvider) {
         base_branch: undefined,
         head_sha: undefined,
         comments: [],
+        reviews: [],
         review_comments: [],
       },
       prepareParams: (params: GetIssueOrPRThreadToolParams): GetIssueOrPRThreadParams => ({

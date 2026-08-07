@@ -14,6 +14,7 @@ export type {
   IssueOrPullRequestContext,
   ThreadComment,
   ReviewComment,
+  ReviewSummary,
   IssueOrPRThread,
   GetIssueOrPRThreadParams,
   ReviewInlineComment,

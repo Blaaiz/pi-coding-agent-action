@@ -108,6 +108,18 @@ export interface ReviewComment {
   in_reply_to_id?: number;
 }
 
+/** A pull-request review summary, distinct from inline review comments. */
+export interface ReviewSummary {
+  id: number;
+  author: string;
+  author_type: 'user' | 'bot';
+  state: string;
+  body: string;
+  body_truncated?: boolean;
+  commit_id: string | null;
+  submitted_at: string | null;
+}
+
 export interface IssueOrPRThread {
   number: number;
   title: string;
@@ -129,6 +141,10 @@ export interface IssueOrPRThread {
   comments: ThreadComment[];
   // PR review comments (inline comments on the diff)
   review_comments: ReviewComment[];
+  // PR review summaries (review body/state, including summary-only reviews)
+  reviews?: ReviewSummary[];
+  // Whether older review summaries were omitted by the bounded history window
+  reviews_truncated?: boolean;
   // Cancellation flag
   cancelled?: boolean;
 }
@@ -426,8 +442,8 @@ export interface PlatformProvider {
   /**
    * Fetch the complete thread for an issue or pull request.
    *
-   * For pull requests, the thread includes inline review comments
-   * (comments on specific lines of the diff) in addition to issue-level comments.
+   * For pull requests, the thread includes review summaries and inline review
+   * comments in addition to issue-level comments.
    *
    * @param params - Optional parameters to override defaults.
    * @returns The thread data, or undefined if not found.

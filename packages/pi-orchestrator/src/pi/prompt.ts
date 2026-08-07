@@ -125,7 +125,7 @@ export const CREATE_PULL_REQUEST_PARAM_DRY_RUN_DESCRIPTION =
  */
 export function GET_ISSUE_PR_THREAD_PROMPT_SNIPPET(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Get the full comment thread for a ${product} issue or pull request, including title, description, labels, and all comments. For PRs, also includes inline review comments.`;
+  return `Get the full comment thread for a ${product} issue or pull request, including title, description, labels, and all comments. For PRs, also includes review summaries and inline review comments.`;
 }
 
 /**
@@ -139,7 +139,7 @@ export function GET_ISSUE_PR_THREAD_PROMPT_GUIDELINES(platform: PlatformType = '
     'Use get_issue_or_pr_thread to understand the context of an issue or PR before taking action.',
     `By default, the tool fetches the current issue/PR from the ${product} context. Only provide owner/repo/issue_number when you need to fetch a different one.`,
     'Use max_comments to limit results for very long threads; defaults to 100 comments.',
-    'For pull requests, the tool also returns inline review comments (comments on specific lines of the diff).',
+    'For pull requests, the tool also returns review summaries (author, state, body, commit, and submission time) plus inline review comments.',
   ];
 }
 
@@ -150,7 +150,7 @@ export function GET_ISSUE_PR_THREAD_PROMPT_GUIDELINES(platform: PlatformType = '
  */
 export function GET_ISSUE_PR_THREAD_DESCRIPTION(platform: PlatformType = 'github'): string {
   const product = productNameOf(platform);
-  return `Retrieve the complete comment thread for a ${product} issue or pull request. Returns the title, description, labels, state, author, timestamps, and all comments. For pull requests, also includes inline review comments with file path and line information, plus branch names and merge status. Does NOT fetch code changes — use the get_pr_diff tool for that.`;
+  return `Retrieve the complete comment thread for a ${product} issue or pull request. Returns the title, description, labels, state, author, timestamps, and all comments. For pull requests, also includes review summaries with author, state, body, commit, and submission time; inline review comments with file path and line information; branch names; and merge status. Does NOT fetch code changes — use the get_pr_diff tool for that.`;
 }
 
 export const GET_ISSUE_PR_THREAD_PARAM_OWNER_DESCRIPTION =
