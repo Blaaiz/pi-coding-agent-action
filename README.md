@@ -797,8 +797,8 @@ For complex, multi-step tasks that generate a lot of context (e.g. large code re
 | `base_url` | Optional override for the provider base URL (e.g., to route traffic through a proxy or use an OpenAI-compatible gateway) | No | - |
 | `branch_name_template` | Template for auto-generated branch names in `create_pull_request`. Supports variables: `{number}` (issue/PR number), `{timestamp}` (epoch ms), `{title}` (slugified PR title). Default: `pi/issue{number}-{timestamp}` | No | - |
 | `diff_ignore_patterns` | Space-separated list of file patterns to exclude from PR diffs by default (e.g. `dist/ package-lock.json`). The agent can still provide additional patterns at call time | No | - |
-| `diff_max_bytes` | Maximum diff size in bytes returned by the `get_pr_diff` tool | No | `102400` |
-| `diff_max_lines` | Maximum number of diff lines returned by the `get_pr_diff` tool | No | `1000` |
+| `diff_max_bytes` | Maximum bytes returned per `get_pr_diff` page (capped at 100KB; pagination is capped at 1MB total) | No | `102400` |
+| `diff_max_lines` | Maximum lines returned per `get_pr_diff` page (capped at 1000; pagination is capped at 20 pages) | No | `1000` |
 | `export_session_html` | Export the session as a self-contained HTML file. Auto-enabled when `share_session` is true | No | `false` |
 | `export_session_jsonl` | Export the session as a JSONL file (one JSON object per line) for programmatic consumption | No | `false` |
 | `extensions` | Custom Pi extensions to load (one per line). Supports npm packages (npm:package-name), git repos (git:github.com/user/repo), or local file paths | No | - |
@@ -853,7 +853,7 @@ The action extends Pi with the following built-in GitHub tools:
 | `create_pull_request` | Creates a new pull request by detecting file changes, creating a branch, committing changes via GitHub API, and opening the PR. Supports `dry_run` mode for testing without actual PR creation. |
 | `get_ci_status` | Checks the CI/CD status for a pull request or commit ref. Returns both check runs and workflow runs with their statuses, conclusions, and URLs. Accepts optional `pull_number`, `ref`, `status`, and `conclusion` filters. For failed workflow runs, use the returned `run_id` with `get_workflow_run_logs` to fetch detailed job logs. |
 | `get_issue_or_pr_thread` | Retrieves the full thread of an issue or pull request including title, body, state, labels, branch info, all comments, review summaries (author, state, body, commit SHA, and submission time), and inline review comments for PRs. Useful for understanding the full context before making changes. |
-| `get_pr_diff` | Fetches the diff of a pull request on demand. Useful when the agent needs to understand what changed in a PR, e.g. for code reviews or addressing review feedback. Supports configurable `max_lines` truncation (default: 1000), max byte size cap (default: 100KB), and ignore patterns to filter out noisy paths. |
+| `get_pr_diff` | Fetches one immutable snapshot of a pull request diff and returns it in byte-exact pages. Follow each one-time `next_page_token` until `complete` is true. Pages are capped at 1000 lines/100KB, sessions at 20 calls/1MB, and incomplete budget or token outcomes are explicit. Supports ignore patterns for noisy paths. |
 | `get_workflow_run_logs` | Fetches job logs for a specific GitHub Actions workflow run to diagnose CI failures. Lists all jobs for a run and downloads their logs, truncated to 50KB by default (configurable via `max_bytes`). |
 | `update_pull_request` | Updates an existing pull request by pushing new commits to the PR branch and optionally updating the title and/or description. Supports `dry_run` mode for testing without actual modifications. |
 

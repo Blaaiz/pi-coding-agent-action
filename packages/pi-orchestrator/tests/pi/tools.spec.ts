@@ -356,7 +356,16 @@ describe('extFactory', () => {
       expect(params.properties.repo).toBeDefined();
       expect(params.properties.pull_number).toBeDefined();
       expect(params.properties.max_lines).toBeDefined();
+      expect(params.properties.page_token).toBeDefined();
       expect(params.properties.ignore_files).toBeDefined();
+      expect(params.properties.max_lines!.anyOf![0]).toMatchObject({
+        minimum: 1,
+        maximum: 1000,
+      });
+      expect(params.properties.page_token!.anyOf![0]).toMatchObject({
+        minLength: 1,
+        maxLength: 128,
+      });
       // All fields are required-but-nullable under strict sampling.
       expectStrictTool(getPRDiffTool);
     });

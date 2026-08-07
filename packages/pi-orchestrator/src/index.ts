@@ -47,7 +47,12 @@ export { getSystemPrompt, getSupportedPlatforms, SYSTEM_PROMPT } from './pi/prom
 export { createPRToolFactory } from './pi/tools/create-pr';
 export { createReviewToolFactory } from './pi/tools/create-review';
 export { getCIStatusToolFactory } from './pi/tools/get-ci-status';
-export { getPRDiffToolFactory, executeGetPRDiff } from './pi/tools/get-pr-diff';
+export {
+  createDiffPaginationStore,
+  executeGetPRDiff,
+  getPRDiffToolFactory,
+} from './pi/tools/get-pr-diff';
+export type { DiffPaginationStore, GetPRDiffExecutionParams } from './pi/tools/get-pr-diff';
 export { getIssueOrPRThreadToolFactory } from './pi/tools/get-thread';
 export { getWorkflowRunLogsToolFactory } from './pi/tools/get-workflow-run-logs';
 export { updatePullRequestToolFactory } from './pi/tools/update-pr';

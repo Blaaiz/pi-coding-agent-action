@@ -56,12 +56,12 @@ inputs:
     default: 'unrestricted'
 
   diff_max_lines:
-    description: 'Maximum number of diff lines returned by the get_pr_diff tool. Defaults to 1000.'
+    description: 'Maximum lines returned per get_pr_diff page. Defaults to 1000 and is capped at 1000.'
     required: false
     default: '1000'
 
   diff_max_bytes:
-    description: 'Maximum diff size in bytes returned by the get_pr_diff tool. Defaults to 100KB.'
+    description: 'Maximum bytes returned per get_pr_diff page. Defaults to 100KB and is capped at 100KB.'
     required: false
     default: '102400'
 

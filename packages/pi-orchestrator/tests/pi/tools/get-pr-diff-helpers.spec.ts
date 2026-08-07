@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   mergeIgnoreFiles,
+  paginateDiffSnapshot,
   truncateDiff,
   truncateDiffByBytes,
   truncateDiffByLines,
@@ -205,5 +206,94 @@ describe('truncateDiff', () => {
 
   test('handles empty input', () => {
     expect(truncateDiff('', 100, 10_000)).toEqual({ text: '', truncated: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// paginateDiffSnapshot
+// ---------------------------------------------------------------------------
+
+describe('paginateDiffSnapshot', () => {
+  test('reconstructs a 5000-line diff without gaps or overlaps', () => {
+    const diff = Array.from({ length: 5_000 }, (_, index) => `line ${index + 1}`).join('\n');
+    const pages = [];
+    let byteOffset = 0;
+    let startLine = 1;
+
+    do {
+      const page = paginateDiffSnapshot(diff, byteOffset, startLine, 1_000, 102_400);
+      pages.push(page);
+      byteOffset = page.nextByteOffset ?? Buffer.byteLength(diff, 'utf8');
+      startLine = page.nextStartLine ?? startLine;
+    } while (!pages.at(-1)!.complete);
+
+    expect(pages).toHaveLength(5);
+    expect(pages.map(page => page.text).join('')).toBe(diff);
+    expect(pages.every(page => page.contentLines <= 1_000)).toBe(true);
+    expect(pages.every(page => page.contentBytes <= 102_400)).toBe(true);
+    expect(pages.map(page => [page.startLine, page.endLine])).toEqual([
+      [1, 1_000],
+      [1_001, 2_000],
+      [2_001, 3_000],
+      [3_001, 4_000],
+      [4_001, 5_000],
+    ]);
+    expect(pages.slice(0, -1).every(page => page.truncated)).toBe(true);
+    expect(pages.at(-1)).toMatchObject({ truncated: false, complete: true });
+    expect(pages.at(-1)?.nextByteOffset).toBeUndefined();
+  });
+
+  test('reconstructs a byte-limited diff and advances by returned newlines', () => {
+    const diff = Array.from(
+      { length: 100 },
+      (_, index) => `line ${index + 1} with enough content to hit the byte budget`
+    ).join('\n');
+    const pages = [];
+    let byteOffset = 0;
+    let startLine = 1;
+
+    do {
+      const page = paginateDiffSnapshot(diff, byteOffset, startLine, 1_000, 300);
+      pages.push(page);
+      byteOffset = page.nextByteOffset ?? Buffer.byteLength(diff, 'utf8');
+      startLine = page.nextStartLine ?? startLine;
+    } while (!pages.at(-1)!.complete);
+
+    expect(pages.map(page => page.text).join('')).toBe(diff);
+    expect(pages.every(page => page.contentBytes <= 300)).toBe(true);
+    expect(pages[0]!.truncatedReason).toBe('bytes');
+    expect(pages[1]!.startLine).toBe(pages[0]!.nextStartLine);
+  });
+
+  test('splits and reconstructs a single line larger than the byte limit', () => {
+    const diff = `+${'security-sensitive-content'.repeat(10_000)}`;
+    const pages = [];
+    let byteOffset = 0;
+    let startLine = 1;
+
+    do {
+      const page = paginateDiffSnapshot(diff, byteOffset, startLine, 1_000, 102_400);
+      pages.push(page);
+      byteOffset = page.nextByteOffset ?? Buffer.byteLength(diff, 'utf8');
+      startLine = page.nextStartLine ?? startLine;
+    } while (!pages.at(-1)!.complete);
+
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.map(page => page.text).join('')).toBe(diff);
+    expect(pages.every(page => page.startLine === 1 && page.endLine === 1)).toBe(true);
+    expect(pages.every(page => !page.text.includes('\uFFFD'))).toBe(true);
+  });
+
+  test('returns an empty terminal page at the end of the byte snapshot', () => {
+    const diff = 'line 1\nline 2';
+    expect(paginateDiffSnapshot(diff, Buffer.byteLength(diff), 3, 1_000, 102_400)).toMatchObject({
+      text: '',
+      contentLines: 0,
+      totalLines: 2,
+      startLine: 3,
+      endLine: 2,
+      complete: true,
+      truncated: false,
+    });
   });
 });
