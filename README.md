@@ -181,6 +181,7 @@ jobs:
           provider: openai
           model: gpt-5.4
           token: ${{ secrets.OPENAI_API_KEY }}
+          review_policy: comment-only-current-pr
           prompt: |
             Review this pull request. Before starting, use get_issue_or_pr_thread to
             fetch any existing review comments so you don't duplicate feedback that
@@ -190,6 +191,9 @@ jobs:
 
 > [!TIP]
 > The `get_issue_or_pr_thread` tool returns both regular comments and inline review comments (with file path and line information). Telling the agent to call it first is all you need to provide full review context — no special configuration required.
+
+> [!IMPORTANT]
+> For a neutral automated reviewer, set `review_policy: comment-only-current-pr`. The action then binds `create_pull_request_review` to the trusted current PR context and rejects `APPROVE`, `REQUEST_CHANGES`, or a different PR number before any platform API call. Prompt instructions alone are not a security boundary.
 
 ### On-Demand PR Reviews (`workflow_dispatch`)
 
@@ -806,6 +810,7 @@ For complex, multi-step tasks that generate a lot of context (e.g. large code re
 | `pr_number` | Pull request number to target. Use with `workflow_dispatch` to run the agent on a specific PR without a triggering event. When set, the action fetches PR context from the API and targets all operations at the specified PR | No | - |
 | `prompt` | Optional prompt to send to the agent (skips comment extraction) | No | - |
 | `provider` | LLM provider (openai, google, anthropic, etc.) | Yes | - |
+| `review_policy` | Review-creation policy. `unrestricted` preserves standard behavior; `comment-only-current-pr` binds reviews to trusted current-PR context and allows only neutral `COMMENT` reviews | No | `unrestricted` |
 | `share_session` | Share the session like pi's `/share` command: upload the exported HTML to a gist and surface a viewer link. Uses GitHub Gists by default (`share_gist_provider: github`) or a self-hosted Opengist instance. Auto-enables `export_session_html` | No | `false` |
 | `share_gist_provider` | Storage backend for `share_session`: `github` (GitHub Gists + pi.dev viewer) or `opengist` (self-hosted instance; requires `share_gist_api_url`) | No | `github` |
 | `share_gist_api_url` | API URL for the share gist provider. Required for `opengist` (e.g. `https://gist.l3x.in/api/gists`); optional override for `github` | No | - |

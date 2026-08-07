@@ -19,6 +19,15 @@ import type { CommentMetadata } from '../types';
 export type PlatformType = 'github' | 'codeberg' | 'forgejo';
 
 /**
+ * Policy applied when an agent creates a pull-request review.
+ *
+ * `comment-only-current-pr` is intended for neutral automated reviewers: it
+ * binds the review target to trusted platform context and prevents the agent
+ * from changing review/merge state with APPROVE or REQUEST_CHANGES.
+ */
+export type ReviewPolicy = 'unrestricted' | 'comment-only-current-pr';
+
+/**
  * Platform-agnostic context information extracted from the CI/CD environment.
  *
  * Abstracts the event payload, repository info, and other context needed

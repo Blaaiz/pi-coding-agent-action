@@ -15,6 +15,7 @@ import {
   parseBooleanInput,
   parseLoadedTools,
   parsePositiveIntInput,
+  parseReviewPolicy,
   parseStringListInput,
   validateRequiredInputs,
 } from '../../src/adapters/config';
@@ -138,6 +139,21 @@ describe('parseLoadedTools', () => {
 
   test('returns undefined when only empty items remain after parsing', () => {
     expect(parseLoadedTools('\n\n')).toBeUndefined();
+  });
+});
+
+describe('parseReviewPolicy', () => {
+  test('defaults empty input to unrestricted', () => {
+    expect(parseReviewPolicy('')).toBe('unrestricted');
+  });
+
+  test('accepts supported values case-insensitively', () => {
+    expect(parseReviewPolicy('unrestricted')).toBe('unrestricted');
+    expect(parseReviewPolicy(' COMMENT-ONLY-CURRENT-PR ')).toBe('comment-only-current-pr');
+  });
+
+  test('rejects unknown values', () => {
+    expect(() => parseReviewPolicy('comment-only')).toThrow(/Invalid review_policy/);
   });
 });
 

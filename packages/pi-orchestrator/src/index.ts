@@ -93,6 +93,7 @@ export type {
 // Platform types (abstract interfaces)
 export type {
   PlatformType,
+  ReviewPolicy,
   PlatformContext,
   PlatformProvider,
   IssueOrPullRequestContext,

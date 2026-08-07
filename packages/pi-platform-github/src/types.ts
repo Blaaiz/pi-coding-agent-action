@@ -6,7 +6,7 @@
  */
 
 import type { Logger } from '@alexanderfortin/pi-orchestrator';
-import type { PlatformContext, PlatformType } from '@alexanderfortin/pi-orchestrator';
+import type { PlatformContext, PlatformType, ReviewPolicy } from '@alexanderfortin/pi-orchestrator';
 
 // Re-export shared platform types from the orchestrator so consumers within
 // the GitHub module can import them from a single location.
@@ -83,6 +83,8 @@ export interface GitHubModuleDeps {
    * default; production code should always set it via the provider.
    */
   readonly platformType?: PlatformType;
+  /** Policy enforced before a pull-request review reaches the platform API. */
+  readonly reviewPolicy?: ReviewPolicy;
 }
 
 /**

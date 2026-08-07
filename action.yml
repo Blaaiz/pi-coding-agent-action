@@ -50,6 +50,11 @@ inputs:
     required: false
     default: 'all'
 
+  review_policy:
+    description: "Controls pull-request review creation. 'unrestricted' preserves the standard tool behavior. 'comment-only-current-pr' binds reviews to the trusted current PR context and permits only neutral COMMENT reviews."
+    required: false
+    default: 'unrestricted'
+
   diff_max_lines:
     description: 'Maximum number of diff lines returned by the get_pr_diff tool. Defaults to 1000.'
     required: false

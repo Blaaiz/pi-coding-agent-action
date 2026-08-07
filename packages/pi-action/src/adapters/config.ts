@@ -18,7 +18,7 @@
  */
 
 import * as core from '@actions/core';
-import type { PiConfig } from '@alexanderfortin/pi-orchestrator';
+import type { PiConfig, ReviewPolicy } from '@alexanderfortin/pi-orchestrator';
 
 // ---------------------------------------------------------------------------
 // Error message constants — keep stable; they are part of the public
@@ -106,6 +106,20 @@ export function parseLoadedTools(input: string): string[] | undefined {
   return tools.length > 0 ? [...new Set(tools)] : undefined;
 }
 
+/** Parse and validate the pull-request review policy input. */
+export function parseReviewPolicy(raw: string): ReviewPolicy {
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized || normalized === 'unrestricted') {
+    return 'unrestricted';
+  }
+  if (normalized === 'comment-only-current-pr') {
+    return 'comment-only-current-pr';
+  }
+  throw new Error(
+    `Invalid review_policy "${raw}". Must be one of: unrestricted, comment-only-current-pr`
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -161,6 +175,7 @@ export function gatherActionsConfig(): PiConfig {
   const extensions = parseStringListInput(core.getInput('extensions'), '\n');
   const diffIgnorePatterns = parseStringListInput(core.getInput('diff_ignore_patterns'), /\s+/);
   const loadedTools = parseLoadedTools(core.getInput('loaded_tools'));
+  const reviewPolicy = parseReviewPolicy(core.getInput('review_policy'));
 
   // --- Optional boolean inputs -------------------------------------------
   const loadBuiltinExtensions = parseBooleanInput(core.getInput('load_builtin_extensions'), true);
@@ -216,6 +231,7 @@ export function gatherActionsConfig(): PiConfig {
     ...(extensions?.length ? { extensions } : {}),
     loadBuiltinExtensions,
     ...(loadedTools ? { loadedTools } : {}),
+    reviewPolicy,
     ...(baseUrl ? { baseUrl } : {}),
     exportSessionHtml,
     exportSessionJsonl,

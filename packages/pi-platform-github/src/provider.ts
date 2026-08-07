@@ -30,6 +30,7 @@ import type {
   PlatformProvider,
   PlatformType,
   PlatformContext,
+  ReviewPolicy,
 } from '@alexanderfortin/pi-orchestrator';
 import type { GitHubModuleDeps } from './types';
 import type { CommentMetadata } from '@alexanderfortin/pi-orchestrator';
@@ -198,6 +199,8 @@ export interface GitHubPlatformDeps {
    * When omitted, uses the default template.
    */
   branchNameTemplate?: string;
+  /** Policy enforced for pull-request review creation. */
+  reviewPolicy?: ReviewPolicy;
 }
 
 /**
@@ -232,6 +235,7 @@ export function createGitHubPlatformProvider(deps: GitHubPlatformDeps): Platform
     context: resolvedContext,
     logger,
     platformType: type,
+    ...(deps.reviewPolicy !== undefined ? { reviewPolicy: deps.reviewPolicy } : {}),
     ...(trigger !== undefined ? { trigger } : {}),
     ...(deps.branchNameTemplate !== undefined
       ? { branchNameTemplate: deps.branchNameTemplate }

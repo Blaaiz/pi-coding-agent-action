@@ -8,6 +8,7 @@
 
 export {
   type PlatformType,
+  type ReviewPolicy,
   type PlatformContext,
   type PlatformProvider,
   type IssueOrPullRequestContext,
